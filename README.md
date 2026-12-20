@@ -1,5 +1,7 @@
 # SketchSense
 
+[Watch the SketchSense demo (MP4)](https://raw.githubusercontent.com/Amaan00844/SketchSense/main/media/sketchsense-demo.mp4) · [Try SketchSense live](https://sketchsense-one.vercel.app/)
+
 Open docs/index.html directly. Draw with a mouse or touch. The stroke eraser removes whole lines. Size immediately adjusts all visible strokes and new strokes in screen pixels. Recognition uses the same normalized lines regardless of brush width. Predictions run locally without uploads.
 
 ## Reproduce
