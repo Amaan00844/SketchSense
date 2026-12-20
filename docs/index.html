@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>SketchSense • Live drawing recognition</title>
+<style>
+*{box-sizing:border-box}body{background:#f6f5ee;color:#202521;font:16px system-ui;margin:0 auto;max-width:1120px;padding:3vw}header,nav,.row{display:flex;justify-content:space-between;align-items:center;gap:10px}header{border-bottom:1px solid #cfcec5;padding-bottom:20px}strong{font-size:24px;letter-spacing:-1px}small{font:12px monospace;letter-spacing:1px}i{color:#258464}h1{font:clamp(38px,5vw,72px)/1.05 Georgia;letter-spacing:-2px;margin:42px 0 26px}main{display:grid;grid-template-columns:1.65fr 1fr;gap:20px}section,aside{background:white;border-radius:22px;border:1px solid #dcddd3;overflow:hidden}aside{background:#193d35;color:white;padding:28px}h2{margin:0 0 26px}canvas{width:100%;height:clamp(300px,43vh,510px);display:block;touch-action:none;cursor:crosshair;background:radial-gradient(#deded9 1px,transparent 1px) 0 0/20px 20px}nav{padding:14px;border-top:1px solid #eee;flex-wrap:wrap}button{border:0;padding:11px 18px;border-radius:24px;background:#efefe9;font:inherit;cursor:pointer}button:hover,button[aria-pressed=true],#clear{background:#d7fa81}button:disabled{opacity:.45}article{margin:20px 0;text-transform:capitalize}.bar{height:7px;background:#416057;margin-top:9px;border-radius:9px;overflow:hidden}b{display:block;height:100%;background:#daf991;transition:width .12s}footer{line-height:1.7;color:#525952;margin:20px 0}a{color:inherit} @media(max-width:700px){main{grid-template-columns:1fr}aside{padding:18px}article{margin:10px 0}h1{margin:20px 0}button{padding:9px 12px}canvas{height:34vh}}
+.brush{display:flex;align-items:center;gap:6px;font-size:14px}
+.brush input{width:clamp(82px,9vw,120px);margin:0;accent-color:#258464;cursor:pointer;touch-action:none}
+.brush output{min-width:41px;font-variant-numeric:tabular-nums}
+#preview{width:24px;height:24px;display:grid;place-items:center}
+#preview:before{content:"";background:#202521;width:var(--diameter,6px);height:var(--diameter,6px);border-radius:50%}
+@media(max-width:530px){.brush{order:1;width:100%}.brush input{flex:1}}
+</style>
+<header><strong>✳ SketchSense</strong><small><i>●</i> ON DEVICE</small></header>
+<h1>Draw something. <i>I'll guess.</i></h1>
+<main><section><canvas aria-label="Sketch pad"></canvas>
+<nav><button id="undo">↶ Undo</button><button id="erase" aria-pressed="false">Stroke eraser</button><label class="brush" for="size">Size <input id="size" type="range" min="1" max="24" value="6" aria-label="Brush size"><output for="size">6 px</output><span id="preview" aria-hidden="true"></span></label><button id="clear">Clear</button></nav></section>
+<aside><h2>Top 5 guesses</h2><div id="results" aria-live="polite">Try drawing a star, an apple or a house.</div></aside></main>
+<footer><strong style="font-size:17px">20 categories</strong><div id="categories"></div>
+<small>Trained on <a href="https://github.com/googlecreativelab/quickdraw-dataset">Google Quick, Draw!</a> · <a href="https://creativecommons.org/licenses/by/4.0/">CC BY 4.0</a></small></footer>
+<script src="model.js"></script><script src="directional.js"></script><script src="net.js"></script><script>
+const $=s=>document.querySelector(s),canvas=$('canvas'),ctx=canvas.getContext('2d'),results=$('#results'),hint=results.textContent
+const predict=makePredictor(model,directionalModel)
+$('#categories').textContent=model.labels.join(' · ')
+let strokes=[],historyList=[],eraser=false,active=null,frame
+const brush=$('#size')
+function updateSize(){
+ $('output').value=brush.value+' px'
+ $('#preview').style.setProperty('--diameter',brush.value+'px')
+ brush.setAttribute('aria-valuetext',brush.value+' pixels')
+ render()
+}
+brush.oninput=brush.onchange=updateSize
+function render(){
+ // Clear the entire bitmap before drawing in centered sketch coordinates.
+ ctx.save()
+ ctx.resetTransform()
+ ctx.clearRect(0,0,canvas.width,canvas.height)
+ ctx.restore()
+ ctx.strokeStyle='#202521';ctx.lineCap=ctx.lineJoin='round'
+ // The drawing transform includes both backing resolution and viewport scaling.
+ ctx.lineWidth=brush.valueAsNumber*canvas.width/canvas.clientWidth/ctx.getTransform().a
+ for(const [X,Y] of strokes){
+  ctx.beginPath();ctx.moveTo(X[0],Y[0])
+  X.forEach((x,i)=>ctx.lineTo(x,Y[i]));ctx.stroke()
+ }
+ $('#undo').disabled=!historyList.length
+ if(!strokes.length){results.textContent=hint;return}
+ const p=predict(strokes)
+ results.innerHTML=model.labels.map((name,i)=>[name,p[i]*100]).sort((a,b)=>b[1]-a[1]).slice(0,5).map(([name,v])=>
+ '<article><div class="row">'+name+'<span>'+v.toFixed(1)+'%</span></div><div class="bar"><b style="width:'+v+'%"></b></div></article>').join('')
+}
+new ResizeObserver(()=>{
+ canvas.width=canvas.clientWidth*2;canvas.height=canvas.clientHeight*2
+ const scale=Math.min(canvas.width,canvas.height)/400
+ ctx.setTransform(scale,0,0,scale,canvas.width/2,canvas.height/2);render()
+}).observe(canvas)
+function move(e){
+ if(active!==e.pointerId)return
+ const r=canvas.getBoundingClientRect(),s=400/Math.min(r.width,r.height)
+ const x=(e.clientX-r.left-r.width/2)*s,y=(e.clientY-r.top-r.height/2)*s
+ if(eraser)strokes=strokes.filter(([X,Y])=>!X.some((u,i)=>{
+  const a=X[i-1]??u,b=Y[i-1]??Y[i],dx=u-a,dy=Y[i]-b
+  const t=Math.max(0,Math.min(1,((x-a)*dx+(y-b)*dy)/(dx*dx+dy*dy||1)))
+  return Math.hypot(x-a-t*dx,y-b-t*dy)<12
+ }))
+ else{const line=strokes.at(-1);line[0].push(x);line[1].push(y)}
+ cancelAnimationFrame(frame);frame=requestAnimationFrame(render)
+}
+canvas.onpointerdown=e=>{
+ if(active!==null)return
+ active=e.pointerId;canvas.setPointerCapture(active);historyList.push(strokes.slice())
+ if(!eraser)strokes.push([[],[]])
+ move(e)
+}
+canvas.onpointermove=move
+canvas.onpointerup=canvas.onpointercancel=canvas.onlostpointercapture=e=>{
+ if(active===e.pointerId)active=null
+}
+$('#undo').onclick=()=>{if(active===null){strokes=historyList.pop()||[];render()}}
+$('#clear').onclick=()=>{if(active===null&&strokes.length){historyList.push(strokes);strokes=[];render()}}
+$('#erase').onclick=()=>{if(active===null)$('#erase').setAttribute('aria-pressed',eraser=!eraser)}
+</script></html>
