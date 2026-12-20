@@ -1,6 +1,6 @@
 # SketchSense
 
-https://github.com/user-attachments/assets/9b92bd44-0827-4ef7-977e-fce94dfd20d6
+https://github.com/user-attachments/assets/4572105c-d18e-435d-bb81-6e989fb3bdbb
 
 [Try SketchSense live](https://sketchsense-one.vercel.app/)
 
